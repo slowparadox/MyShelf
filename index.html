@@ -1,0 +1,94 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>My Shelf</title><link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png">
+<style>
+:root{--a:#8b6cf0;--bg:#f6f4f1;--c:#fff;--t:#1d1b22;--m:#6f6b78;--l:#e4e0da}
+[data-theme=dark]{--bg:#131217;--c:#1e1c24;--t:#eeecf2;--m:#9b96a8;--l:#312e3a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:16px/1.45 system-ui,sans-serif;padding-bottom:80px}
+main{max-width:640px;margin:auto;padding:16px}h1{font-size:24px;margin:4px 0 12px}h3{margin:20px 0 8px;font-size:15px;color:var(--m)}
+input,select,textarea,button{font:inherit;color:inherit;border:1px solid var(--l);border-radius:12px;background:var(--c);padding:10px 12px}
+input,select,textarea{width:100%}textarea{min-height:120px}label{display:block;margin:12px 0 4px;color:var(--m);font-size:14px}
+button{cursor:pointer}.p{background:var(--a);border-color:var(--a);color:#fff;font-weight:600}
+.row{display:flex;gap:8px;align-items:center}.row>*{min-width:0}.grow{flex:1}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:8px 0}.wrap{flex-wrap:wrap}
+.chip{white-space:nowrap;border-radius:99px;padding:6px 12px;font-size:14px}.on{background:var(--a);border-color:var(--a);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:12px}
+.card{min-width:0;cursor:pointer}.cover{aspect-ratio:2/3;border-radius:12px;background:var(--c);border:1px solid var(--l);display:flex;align-items:center;justify-content:center;text-align:center;padding:6px;overflow:hidden;font-weight:600;font-size:14px;overflow-wrap:anywhere}
+.cover img{width:calc(100% + 12px);height:calc(100% + 12px);max-width:none;object-fit:cover}
+.name{font-size:13px;margin-top:4px;overflow-wrap:anywhere}small{color:var(--m)}
+.note{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--c);border:1px solid var(--l);border-radius:12px;padding:12px}
+a{color:var(--a)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--c);border-top:1px solid var(--l);padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
+nav a{flex:1;text-align:center;text-decoration:none;color:var(--m);padding:8px}nav a.sel{color:var(--a);font-weight:700}
+</style></head><body><main id="m"></main>
+<nav><a href="#/">Shelf</a><a href="#/lists">Lists</a><a href="#/edit">＋ Add</a><a href="#/settings">Me</a></nav>
+<script>
+const $=s=>document.querySelector(s),M=$('#m');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const STATUS=['Planned','Ongoing','Finished','Paused','Dropped'];
+const blank=()=>({items:[],set:{name:'My Shelf',accent:'#8b6cf0',theme:'dark',types:['Anime','Manga','Manhwa','Webnovel','Book','Movie']}});
+let D=blank(),db,F={q:'',type:'',status:'',tag:''};
+const store=m=>db.transaction('s',m).objectStore('s');
+function save(){return new Promise(ok=>{const t=db.transaction('s','readwrite');t.objectStore('s').put(D,'d');t.oncomplete=ok;t.onerror=t.onabort=()=>{alert('Could not save. Phone storage may be full.');ok()}})}
+const byId=id=>D.items.find(i=>i.id===id);
+const byName=n=>D.items.find(i=>i.title.toLowerCase()===n.trim().toLowerCase());
+const newItem=o=>({id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),title:'',type:D.set.types[0]||'Other',status:'Planned',progress:0,total:'',rating:'',tags:[],lists:[],notes:'',cover:'',links:[],updated:Date.now(),...o});
+const linked=i=>D.items.filter(o=>o!==i&&(i.links.includes(o.id)||o.links.includes(i.id)||mentions(i,o)||mentions(o,i)));
+const mentions=(a,b)=>[...a.notes.matchAll(/\[\[([^\]]+)\]\]/g)].some(x=>x[1].trim().toLowerCase()===b.title.toLowerCase());
+const card=i=>`<div class="card" data-go="#/item/${esc(i.id)}"><div class="cover">${i.cover?`<img src="${esc(i.cover)}" alt="">`:esc(i.title)}</div><div class="name">${esc(i.title)}<br><small>${esc(i.type)} · ${esc(i.status)}</small></div></div>`;
+const chips=(key,vals,all)=>`<div class="chips">${['',...vals].map(v=>`<button class="chip ${F[key]===v?'on':''}" data-f="${key}" data-v="${esc(v)}">${esc(v||all)}</button>`).join('')}</div>`;
+const uniq=k=>[...new Set(D.items.flatMap(i=>i[k]))].sort();
+function results(){const q=F.q.toLowerCase();const r=D.items.filter(i=>(!F.type||i.type===F.type)&&(!F.status||i.status===F.status)&&(!F.tag||i.tags.includes(F.tag))&&(!q||[i.title,i.notes,...i.tags].join(' ').toLowerCase().includes(q))).sort((a,b)=>b.updated-a.updated);
+$('#r').innerHTML=r.length?`<div class="grid">${r.map(card).join('')}</div>`:`<p><small>${D.items.length?'Nothing matches.':'Your shelf is empty. Tap ＋ Add.'}</small></p>`}
+function home(){M.innerHTML=`<h1>${esc(D.set.name)}</h1><input id="q" placeholder="Search titles, notes, tags" value="${esc(F.q)}">${chips('type',D.set.types,'All types')}${chips('status',STATUS,'Any status')}${uniq('tags').length?chips('tag',uniq('tags'),'Any tag'):''}<div id="r"></div>`;results();$('#q').oninput=e=>{F.q=e.target.value;results()}}
+function detail(i){const note=esc(i.notes).replace(/\[\[([^\]]+)\]\]/g,(_,n)=>`<a href="#" data-wiki="${n}">${n}</a>`);
+const other=D.items.filter(o=>o!==i&&!linked(i).includes(o)).sort((a,b)=>a.title.localeCompare(b.title));
+M.innerHTML=`<div class="row" style="align-items:flex-start"><div class="cover" style="width:120px;flex:none">${i.cover?`<img src="${esc(i.cover)}" alt="">`:esc(i.title)}</div><div class="grow"><h1 style="overflow-wrap:anywhere">${esc(i.title)}</h1><small>${esc(i.type)} · ${esc(i.status)}${i.rating?' · ★ '+esc(i.rating)+'/10':''}</small></div></div>
+<h3>Progress</h3><div class="row"><button id="dn">−</button><div class="grow" style="text-align:center">${esc(i.progress)}${i.total?' / '+esc(i.total):''}</div><button id="up" class="p">+1</button></div>
+<div class="chips wrap">${i.tags.map(t=>`<span class="chip" style="border:1px solid var(--l)">#${esc(t)}</span>`).join('')}</div>
+${i.lists.length?`<small>In: ${i.lists.map(esc).join(', ')}</small>`:''}
+<h3>My notes</h3><div class="note">${note||'<small>No notes yet.</small>'}</div>
+<h3>Connected</h3><div class="grid">${linked(i).map(card).join('')}</div>
+<select id="ln"><option value="">Connect another title…</option>${other.map(o=>`<option value="${esc(o.id)}">${esc(o.title)} (${esc(o.type)})</option>`).join('')}</select>
+${i.links.length?`<div class="chips wrap">${i.links.map(byId).filter(Boolean).map(o=>`<button class="chip" data-un="${esc(o.id)}">Disconnect ${esc(o.title)}</button>`).join('')}</div>`:''}
+<p class="row"><button class="p grow" data-go="#/edit/${esc(i.id)}">Edit</button><button id="del">Delete</button></p>`;
+const step=async n=>{i.progress=Math.max(0,(+i.progress||0)+n);if(n>0&&i.status==='Planned')i.status='Ongoing';if(i.total&&i.progress>=+i.total){i.progress=+i.total;i.status='Finished'}i.updated=Date.now();await save();detail(i)};
+$('#up').onclick=()=>step(1);$('#dn').onclick=()=>step(-1);
+$('#ln').onchange=async e=>{i.links.push(e.target.value);await save();detail(i)};
+M.querySelectorAll('[data-un]').forEach(b=>b.onclick=async()=>{const o=byId(b.dataset.un);i.links=i.links.filter(x=>x!==o.id);o.links=o.links.filter(x=>x!==i.id);await save();detail(i)});
+M.querySelectorAll('[data-wiki]').forEach(a=>a.onclick=async e=>{e.preventDefault();const n=a.dataset.wiki===undefined?'':a.textContent.trim();let o=byName(n);if(!o){if(!confirm(`Add "${n}" to your shelf?`))return;o=newItem({title:n});D.items.push(o);await save();location.hash='#/edit/'+o.id}else location.hash='#/item/'+o.id});
+$('#del').onclick=async()=>{if(!confirm(`Delete "${i.title}"?`))return;D.items=D.items.filter(o=>o!==i);D.items.forEach(o=>o.links=o.links.filter(x=>x!==i.id));await save();location.hash='#/'}}
+function shrink(file){return new Promise((ok,no)=>{const img=new Image,u=URL.createObjectURL(file);img.onload=()=>{const s=Math.min(1,400/img.width),c=document.createElement('canvas');c.width=img.width*s;c.height=img.height*s;c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.8))};img.onerror=no;img.src=u})}
+function edit(old){const i=old||newItem({});let cover=i.cover;const opt=(a,v)=>a.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('');
+const f=(id,l,v,extra='')=>`<label for="${id}">${l}</label><input id="${id}" value="${esc(v)}" ${extra}>`;
+M.innerHTML=`<h1>${old?'Edit':'Add'}</h1>${f('title','Title',i.title)}<label for="type">Type</label><select id="type">${opt([...new Set([...D.set.types,i.type])],i.type)}</select>
+<label for="status">Status</label><select id="status">${opt(STATUS,i.status)}</select>
+<div class="row"><div class="grow">${f('progress','Episode / chapter / page',i.progress,'type="number" min="0"')}</div><div class="grow">${f('total','Total (optional)',i.total,'type="number" min="0"')}</div></div>
+${f('rating','My rating (0–10)',i.rating,'type="number" min="0" max="10" step="0.5"')}
+${f('tags','Tags, separated by commas',i.tags.join(', '))}${f('lists','My lists, separated by commas',i.lists.join(', '),'placeholder="Favorites, Read again"')}
+<label for="cover">Cover picture</label><input id="cover" type="file" accept="image/*">
+<label for="notes">My notes (write [[Title]] to connect)</label><textarea id="notes">${esc(i.notes)}</textarea>
+<p><button class="p" id="ok" style="width:100%">Save</button></p>`;
+$('#cover').onchange=async e=>{if(e.target.files[0])try{cover=await shrink(e.target.files[0])}catch{alert('That picture could not be opened.')}};
+$('#ok').onclick=async()=>{const v=id=>$('#'+id).value.trim(),list=id=>[...new Set(v(id).split(',').map(s=>s.trim()).filter(Boolean))];const title=v('title');if(!title)return alert('Add a title first.');
+const was=i.title;if(old&&was!==title)D.items.forEach(o=>o.notes=o.notes.split(`[[${was}]]`).join(`[[${title}]]`));
+Object.assign(i,{title,type:v('type'),status:v('status'),progress:+v('progress')||0,total:v('total'),rating:v('rating'),tags:list('tags'),lists:list('lists'),notes:$('#notes').value,cover,updated:Date.now()});
+if(!old)D.items.push(i);await save();location.replace('#/item/'+i.id)}}
+function lists(){const n=uniq('lists');M.innerHTML='<h1>My lists</h1>'+(n.length?n.map(l=>{const r=D.items.filter(i=>i.lists.includes(l));return `<h3>${esc(l)} (${r.length})</h3><div class="grid">${r.map(card).join('')}</div>`}).join(''):'<p><small>Type a list name when you add or edit a title.</small></p>')}
+function settings(){const s=D.set;M.innerHTML=`<h1>Make it yours</h1><label for="n">App title</label><input id="n" value="${esc(s.name)}"><label for="a">Accent color</label><input id="a" type="color" value="${esc(s.accent)}" style="height:48px">
+<label for="t">Theme</label><select id="t"><option value="dark">Dark</option><option value="light">Light</option></select><label for="y">My types, separated by commas</label><input id="y" value="${esc(s.types.join(', '))}">
+<p><button class="p" id="ok">Save</button></p><h3>Backup</h3><p class="row"><button id="ex">Export backup</button></p><label for="im">Restore from a backup file (replaces everything)</label><input id="im" type="file" accept=".json,application/json">`;
+$('#t').value=s.theme;
+$('#ok').onclick=async()=>{Object.assign(s,{name:$('#n').value.trim()||'My Shelf',accent:$('#a').value,theme:$('#t').value,types:$('#y').value.split(',').map(x=>x.trim()).filter(Boolean)});await save();look();location.hash='#/'};
+$('#ex').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(D)],{type:'application/json'}));a.download='shelf-backup-'+new Date().toISOString().slice(0,10)+'.json';a.click()};
+$('#im').onchange=async e=>{try{const x=JSON.parse(await e.target.files[0].text());if(!Array.isArray(x.items)||!x.set||!Array.isArray(x.set.types))throw 0;if(!confirm(`Replace your shelf with ${x.items.length} titles from this backup?`))return;D={set:{...blank().set,...x.set},items:x.items.map(o=>newItem(o))};await save();look();location.hash='#/'}catch{alert('That is not a valid backup file.')}}}
+function look(){document.documentElement.dataset.theme=D.set.theme;document.documentElement.style.setProperty('--a',D.set.accent)}
+function route(){const[,p,id]=location.hash.split('/');const i=byId(id);if(p==='item'&&i)detail(i);else if(p==='edit')edit(i);else if(p==='lists')lists();else if(p==='settings')settings();else home();
+document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('sel',a.getAttribute('href')==='#/'+(p||'')));scrollTo(0,0)}
+document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g)location.hash=g.dataset.go;const c=e.target.closest('[data-f]');if(c){F[c.dataset.f]=c.dataset.v;home()}});
+const open=indexedDB.open('myshelf',1);open.onupgradeneeded=()=>open.result.createObjectStore('s');
+open.onerror=()=>M.textContent='Storage is blocked, so the app cannot save here.';
+open.onsuccess=()=>{db=open.result;const g=store('readonly').get('d');g.onsuccess=()=>{if(g.result)D=g.result;look();addEventListener('hashchange',route);route()}};
+navigator.storage?.persist?.();
+if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');
+</script></body></html>
